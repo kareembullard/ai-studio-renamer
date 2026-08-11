@@ -1,29 +1,41 @@
-# Other Scripts — CLI, not GUI
+# AI Studio Renamer
 
-These are real scripts you built, but they're command-line tools, not
-tkinter apps, so they don't fit the GUI toolbox above.
+Pairs a "braindump" voice memo with whatever file showed up right after it in a Google Drive folder, and renames that file to match — so a quick voice note and the AI Studio output it triggered end up sitting next to each other with matching names.
 
-## AI_Studio_Renamer.py (+ _Dry.py / _Live.py variants)
+## Web app (recommended)
 
-Renames/links files in a Google Drive folder based on modification-time
-proximity, using the Google Drive API via a service account.
+**Live:** [https://kareembullard.github.io/ai-studio-renamer/](https://kareembullard.github.io/ai-studio-renamer/)
 
-**Requires setup before it runs anywhere else:**
-- A Google Cloud service account with a downloaded `credentials.json` key
-- That service account's email shared as "Editor" on the target Drive folder
+A single-page app (`index.html`) that replaces the old service-account setup with **your own Google sign-in**:
+
+1. You sign in with your Google account (OAuth, in-browser — nothing is sent to any server of mine).
+2. You pick a folder via Google's own folder picker — no hardcoded folder ID, works on any folder you own.
+3. It scans the folder, shows a **dry-run preview** of proposed renames (audio file → matched file → new name), and only touches anything once you click "Apply Renames".
+
+This app makes real network calls to Google (unlike the fully offline demo apps in this GitHub account) — that's inherent to talking to Drive. Nothing is stored anywhere except your OAuth Client ID / API Key, saved in your own browser's `localStorage` so you don't have to re-enter them each visit.
+
+**One-time setup** (personal tool — the app itself walks you through this under "Where do I get a Client ID and API Key?"):
+- A Google Cloud project with the Drive API and Picker API enabled
+- An OAuth consent screen in **Testing** mode with yourself added as a test user (skips Google's app-verification process entirely — appropriate for a single-user tool)
+- An OAuth Client ID (Web application type) and an API key
+
+## Matching rule
+
+A file gets renamed when, in modified-time order:
+1. A file is a "braindump" audio file (filename ends in `.m4a` and contains "braindump", case-insensitive)
+2. The very next file (by modified time) is **not** itself audio
+3. That next file was modified within **10 minutes** of the audio file
+
+The matched file is renamed to the audio file's name (minus the `.m4a` extension).
+
+## CLI scripts (legacy, still here)
+
+`AI_Studio_Renamer.py` / `_Dry.py` / `_Live.py` — the original command-line version, using a Google Cloud **service account** instead of OAuth. Still functional, but requires:
 - `pip install google-api-python-client google-auth-httplib2 google-auth-oauthlib`
-- The `FOLDER_ID` constant near the top is hardcoded to one of your Drive
-  folders — anyone reusing this needs to swap that for their own
+- A service account with a downloaded `credentials.json` (never commit this — it's in `.gitignore`)
+- That service account's email shared as "Editor" on the target Drive folder
+- Editing the `FOLDER_ID` constant near the top of the script to point at your folder
 
-The `_Dry` / `_Live` split is a deliberate dry-run-first safety pattern
-(`DRY_RUN = True` by default in the base script) — worth keeping if you
-publish this, and worth calling out in a README as a good practice, not
-just a leftover file.
+The `_Dry` / `_Live` split is a deliberate dry-run-first safety pattern, same idea as the web app's preview-before-apply step.
 
-## Publishing note
-
-Because this depends on a real Google Cloud project + credentials, it's
-more of a "here's a utility I built" portfolio piece than something
-someone else can clone and run in five minutes. If you publish it,
-say so explicitly in its README (setup required, not plug-and-play) and
-never commit an actual `credentials.json` — add it to `.gitignore`.
+The web app is the easier path for day-to-day use — no credentials file to manage, and no hardcoded folder ID to swap every time you want to point it somewhere else.

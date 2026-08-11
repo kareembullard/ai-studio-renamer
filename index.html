@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Studio Renamer</title>
+<meta name="description" content="Pick a Google Drive folder you own, preview proposed renames, then apply them — your Google account does the work, nothing is stored anywhere else.">
+<style>
+  :root {
+    --bg: #f7f8fa; --surface: #ffffff; --border: #e2e5ea; --text: #1a1d23; --text-dim: #6b7280;
+    --accent: #2563eb; --accent-dim: #dbeafe; --radius: 10px;
+    --danger: #dc2626; --danger-dim: #fee2e2; --success: #16a34a; --success-dim: #dcfce7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1115; --surface: #181b21; --border: #2a2e37; --text: #e5e7eb; --text-dim: #9aa1ad; --accent: #60a5fa; --accent-dim: #1e3a5f; --danger: #f87171; --danger-dim: #3f1d1d; --success: #4ade80; --success-dim: #14361f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+  .sub { color: var(--text-dim); font-size: .92rem; margin: 0 0 1rem; }
+  .note { font-size: .78rem; color: var(--text-dim); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .6rem .8rem; margin-bottom: 1.1rem; }
+  .note.warn { border-color: var(--danger); color: var(--danger); background: var(--danger-dim); }
+
+  fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; margin: 1rem 0; }
+  legend { padding: 0 .4rem; font-size: .88rem; font-weight: 600; }
+  label { display: block; font-size: .82rem; color: var(--text-dim); margin: .7rem 0 .3rem; }
+  label:first-child { margin-top: 0; }
+  input[type=text], input[type=password] {
+    width: 100%; padding: .55rem .7rem; font-size: .9rem; border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--bg); color: var(--text); font-family: inherit; outline: none;
+  }
+  input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+  a { color: var(--accent); }
+
+  .btn { padding: .6rem 1.05rem; border-radius: var(--radius); border: none; background: var(--accent); color: #fff; font-size: .9rem; font-weight: 600; cursor: pointer; }
+  .btn:hover:not(:disabled) { filter: brightness(1.06); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.secondary { background: transparent; color: var(--text-dim); border: 1px solid var(--border); }
+  .btn.danger { background: var(--danger); }
+  .btn-row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-top: .8rem; }
+
+  .status-line { font-size: .85rem; color: var(--text-dim); margin-top: .6rem; min-height: 1.2em; }
+  .folder-chip { display: inline-flex; align-items: center; gap: .4rem; background: var(--accent-dim); color: var(--accent); border-radius: 999px; padding: .3rem .8rem; font-size: .85rem; font-weight: 600; }
+
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin-top: 1rem; }
+  th, td { text-align: left; padding: .55rem .65rem; font-size: .83rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--text-dim); font-weight: 600; font-size: .72rem; text-transform: uppercase; letter-spacing: .02em; }
+  tr:last-child td { border-bottom: none; }
+  .old-name { color: var(--text-dim); }
+  .new-name { font-weight: 600; }
+  .diff-badge { font-size: .72rem; color: var(--text-dim); }
+  .row-status { font-size: .78rem; font-weight: 600; }
+  .row-status.pending { color: var(--text-dim); }
+  .row-status.ok { color: var(--success); }
+  .row-status.err { color: var(--danger); }
+  .empty { text-align: center; color: var(--text-dim); padding: 1.5rem 0; font-size: .88rem; }
+
+  details.setup summary { cursor: pointer; font-size: .85rem; color: var(--accent); font-weight: 600; }
+  details.setup ol { font-size: .85rem; color: var(--text-dim); padding-left: 1.3rem; }
+  details.setup code { background: var(--bg); padding: .1rem .3rem; border-radius: 4px; font-size: .82rem; }
+
+  footer { margin-top: 2.5rem; text-align: center; font-size: .78rem; color: var(--text-dim); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎙️ AI Studio Renamer</h1>
+  <p class="sub">Pairs a "braindump" voice memo with whatever file showed up right after it, and renames that file to match.</p>
+  <div class="note">🔒 This app talks directly to Google's servers using <em>your own</em> Google sign-in — nothing runs on any server of mine, and nothing is stored except your Client ID / API Key (browser-local, so you don't have to paste them every visit).</div>
+
+  <fieldset>
+    <legend>1. Google Cloud setup</legend>
+    <details class="setup">
+      <summary>Where do I get a Client ID and API Key?</summary>
+      <ol>
+        <li>In <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud Console</a>, create (or pick) a project, then enable the <strong>Google Drive API</strong> and the <strong>Google Picker API</strong> under "APIs &amp; Services".</li>
+        <li>Under "OAuth consent screen": set User Type to <strong>External</strong>, publishing status <strong>Testing</strong>, and add your own Google account under "Test users". (Skip full verification entirely — fine for a personal tool.)</li>
+        <li>Under "Credentials" → "Create Credentials" → <strong>OAuth client ID</strong> → type <strong>Web application</strong>. Add this page's URL under "Authorized JavaScript origins" (e.g. <code>https://kareembullard.github.io</code>). Copy the Client ID.</li>
+        <li>Under "Credentials" → "Create Credentials" → <strong>API key</strong>. Optionally restrict it to the Drive/Picker APIs. Copy the key.</li>
+      </ol>
+    </details>
+    <label for="client-id">OAuth Client ID</label>
+    <input type="text" id="client-id" placeholder="xxxxxxxxxx.apps.googleusercontent.com">
+    <label for="api-key">API Key</label>
+    <input type="password" id="api-key" placeholder="AIza…">
+    <div class="btn-row">
+      <button class="btn secondary" id="save-settings-btn">Save</button>
+      <span class="status-line" id="settings-status"></span>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>2. Sign in &amp; pick a folder</legend>
+    <div class="btn-row">
+      <button class="btn" id="signin-btn" disabled>Sign in with Google</button>
+      <button class="btn secondary" id="signout-btn" style="display:none;">Sign out</button>
+      <button class="btn secondary" id="pick-folder-btn" disabled>Choose Folder…</button>
+      <span class="folder-chip" id="folder-chip" style="display:none;"></span>
+    </div>
+    <div class="status-line" id="auth-status">Enter and save a Client ID above to enable sign-in.</div>
+  </fieldset>
+
+  <fieldset id="scan-section" style="display:none;">
+    <legend>3. Preview &amp; apply</legend>
+    <div class="btn-row">
+      <button class="btn secondary" id="scan-btn">Scan Folder</button>
+      <button class="btn" id="apply-btn" disabled>Apply Renames</button>
+      <span class="status-line" id="scan-status"></span>
+    </div>
+    <table id="matches-table" style="display:none;">
+      <thead>
+        <tr><th>Braindump Audio</th><th>File to Rename</th><th>Time Gap</th><th>Status</th></tr>
+      </thead>
+      <tbody id="matches-body"></tbody>
+    </table>
+    <div class="empty" id="no-matches" style="display:none;">No matches found — no audio file was immediately followed by a same-timeframe non-audio file.</div>
+  </fieldset>
+
+  <footer>
+    Source: <a href="https://github.com/kareembullard/ai-studio-renamer" target="_blank" rel="noopener">ai-studio-renamer</a> · a personal utility, setup required.
+  </footer>
+</div>
+
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="https://apis.google.com/js/api.js"></script>
+<script>
+// ---------------------------------------------------------------------
+// Config persistence (Client ID / API Key are not secrets — they're the
+// public identifiers OAuth uses to know which app is asking — but we
+// still keep them local rather than hardcoded so this repo carries no
+// Google-project-specific identifiers at all).
+// ---------------------------------------------------------------------
+const SCOPE = "https://www.googleapis.com/auth/drive.file";
+const MAX_TIME_DIFFERENCE_MINUTES = 10;
+
+function loadSettings() {
+  try {
+    return JSON.parse(localStorage.getItem("ai-studio-renamer:settings") || "{}");
+  } catch { return {}; }
+}
+function saveSettings(s) {
+  localStorage.setItem("ai-studio-renamer:settings", JSON.stringify(s));
+}
+
+// ---------------------------------------------------------------------
+// Pairing logic — exact port of AI_Studio_Renamer_Live.py
+// ---------------------------------------------------------------------
+function isBraindumpAudio(filename) {
+  const lower = filename.toLowerCase();
+  return lower.endsWith(".m4a") && lower.includes("braindump");
+}
+
+function stem(filename) {
+  const idx = filename.lastIndexOf(".");
+  return idx > 0 ? filename.slice(0, idx) : filename;
+}
+
+function findMatches(files) {
+  // files: [{id, name, mimeType, modifiedTime}], assumed sorted by modifiedTime ascending
+  const matches = [];
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    if (!isBraindumpAudio(file.name)) continue;
+    const next = files[i + 1];
+    if (!next) continue;
+
+    const audioTime = new Date(file.modifiedTime);
+    const nextTime = new Date(next.modifiedTime);
+    const diffMinutes = (nextTime - audioTime) / 60000;
+
+    if (!next.mimeType.startsWith("audio/") && diffMinutes >= 0 && diffMinutes <= MAX_TIME_DIFFERENCE_MINUTES) {
+      matches.push({
+        audioFile: file,
+        targetFile: next,
+        newName: stem(file.name),
+        diffMinutes,
+      });
+    }
+  }
+  return matches;
+}
+
+// ---------------------------------------------------------------------
+// Drive API (plain fetch — no need for the full gapi client library)
+// ---------------------------------------------------------------------
+async function listFilesInFolder(folderId, accessToken) {
+  const all = [];
+  let pageToken = "";
+  do {
+    const params = new URLSearchParams({
+      q: `'${folderId}' in parents and trashed = false`,
+      fields: "nextPageToken, files(id, name, mimeType, modifiedTime)",
+      orderBy: "modifiedTime",
+      pageSize: "100",
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+
+    const resp = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!resp.ok) throw new Error(`Drive list failed: ${resp.status} ${await resp.text()}`);
+    const data = await resp.json();
+    all.push(...(data.files || []));
+    pageToken = data.nextPageToken || "";
+  } while (pageToken);
+  return all;
+}
+
+async function renameFile(fileId, newName, accessToken) {
+  const resp = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ name: newName }),
+  });
+  if (!resp.ok) throw new Error(`Rename failed: ${resp.status} ${await resp.text()}`);
+  return resp.json();
+}
+
+// ---------------------------------------------------------------------
+// UI wiring
+// ---------------------------------------------------------------------
+const clientIdInput = document.getElementById("client-id");
+const apiKeyInput = document.getElementById("api-key");
+const settingsStatus = document.getElementById("settings-status");
+const signinBtn = document.getElementById("signin-btn");
+const signoutBtn = document.getElementById("signout-btn");
+const pickFolderBtn = document.getElementById("pick-folder-btn");
+const folderChip = document.getElementById("folder-chip");
+const authStatus = document.getElementById("auth-status");
+const scanSection = document.getElementById("scan-section");
+const scanBtn = document.getElementById("scan-btn");
+const applyBtn = document.getElementById("apply-btn");
+const scanStatus = document.getElementById("scan-status");
+const matchesTable = document.getElementById("matches-table");
+const matchesBody = document.getElementById("matches-body");
+const noMatches = document.getElementById("no-matches");
+
+let tokenClient = null;
+let accessToken = null;
+let pickerLoaded = false;
+let selectedFolder = null;
+let currentMatches = [];
+
+function refreshSettingsUI() {
+  const s = loadSettings();
+  clientIdInput.value = s.clientId || "";
+  apiKeyInput.value = s.apiKey || "";
+  signinBtn.disabled = !s.clientId;
+  authStatus.textContent = s.clientId
+    ? "Ready to sign in."
+    : "Enter and save a Client ID above to enable sign-in.";
+}
+
+document.getElementById("save-settings-btn").addEventListener("click", () => {
+  saveSettings({ clientId: clientIdInput.value.trim(), apiKey: apiKeyInput.value.trim() });
+  settingsStatus.textContent = "Saved.";
+  refreshSettingsUI();
+  initTokenClient();
+});
+
+function initTokenClient() {
+  const s = loadSettings();
+  if (!s.clientId || !window.google?.accounts?.oauth2) return;
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: s.clientId,
+    scope: SCOPE,
+    callback: (resp) => {
+      if (resp.error) {
+        authStatus.textContent = `Sign-in failed: ${resp.error}`;
+        return;
+      }
+      accessToken = resp.access_token;
+      authStatus.textContent = "Signed in.";
+      signinBtn.style.display = "none";
+      signoutBtn.style.display = "inline-block";
+      pickFolderBtn.disabled = false;
+    },
+  });
+}
+
+signinBtn.addEventListener("click", () => {
+  if (!tokenClient) initTokenClient();
+  tokenClient?.requestAccessToken();
+});
+
+signoutBtn.addEventListener("click", () => {
+  if (accessToken) google.accounts.oauth2.revoke(accessToken, () => {});
+  accessToken = null;
+  selectedFolder = null;
+  signinBtn.style.display = "inline-block";
+  signoutBtn.style.display = "none";
+  pickFolderBtn.disabled = true;
+  folderChip.style.display = "none";
+  scanSection.style.display = "none";
+  authStatus.textContent = "Signed out.";
+});
+
+function ensurePicker() {
+  return new Promise((resolve) => {
+    if (pickerLoaded) return resolve();
+    gapi.load("picker", () => { pickerLoaded = true; resolve(); });
+  });
+}
+
+pickFolderBtn.addEventListener("click", async () => {
+  const s = loadSettings();
+  if (!s.apiKey) {
+    authStatus.textContent = "Add an API Key in step 1 before picking a folder.";
+    return;
+  }
+  await ensurePicker();
+  const view = new google.picker.DocsView(google.picker.ViewId.FOLDERS)
+    .setSelectFolderEnabled(true)
+    .setIncludeFolders(true);
+  const picker = new google.picker.PickerBuilder()
+    .addView(view)
+    .setOAuthToken(accessToken)
+    .setDeveloperKey(s.apiKey)
+    .setCallback(onFolderPicked)
+    .build();
+  picker.setVisible(true);
+});
+
+function onFolderPicked(data) {
+  if (data.action !== google.picker.Action.PICKED) return;
+  const doc = data.docs[0];
+  selectedFolder = { id: doc.id, name: doc.name };
+  folderChip.textContent = `📁 ${doc.name}`;
+  folderChip.style.display = "inline-flex";
+  scanSection.style.display = "block";
+  matchesTable.style.display = "none";
+  noMatches.style.display = "none";
+  scanStatus.textContent = "";
+  applyBtn.disabled = true;
+}
+
+scanBtn.addEventListener("click", async () => {
+  if (!selectedFolder || !accessToken) return;
+  scanStatus.textContent = "Scanning…";
+  applyBtn.disabled = true;
+  matchesTable.style.display = "none";
+  noMatches.style.display = "none";
+
+  try {
+    const files = await listFilesInFolder(selectedFolder.id, accessToken);
+    files.sort((a, b) => new Date(a.modifiedTime) - new Date(b.modifiedTime));
+    currentMatches = findMatches(files);
+    renderMatches();
+    scanStatus.textContent = `${files.length} file(s) scanned, ${currentMatches.length} match(es) found.`;
+    applyBtn.disabled = currentMatches.length === 0;
+  } catch (err) {
+    scanStatus.textContent = `Error: ${err.message}`;
+  }
+});
+
+function renderMatches() {
+  matchesBody.innerHTML = "";
+  if (!currentMatches.length) {
+    noMatches.style.display = "block";
+    return;
+  }
+  matchesTable.style.display = "table";
+  currentMatches.forEach((m, idx) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td class="old-name"></td>
+      <td><div class="old-name"></div><div>→ <span class="new-name"></span></div></td>
+      <td class="diff-badge"></td>
+      <td class="row-status pending" data-idx="${idx}">Pending</td>
+    `;
+    tr.children[0].textContent = m.audioFile.name;
+    tr.children[1].children[0].textContent = m.targetFile.name;
+    tr.children[1].children[1].querySelector(".new-name").textContent = m.newName;
+    tr.children[2].textContent = `${m.diffMinutes.toFixed(1)} min`;
+    matchesBody.appendChild(tr);
+  });
+}
+
+applyBtn.addEventListener("click", async () => {
+  applyBtn.disabled = true;
+  for (let i = 0; i < currentMatches.length; i++) {
+    const m = currentMatches[i];
+    const statusCell = matchesBody.querySelector(`[data-idx="${i}"]`);
+    statusCell.textContent = "Renaming…";
+    try {
+      await renameFile(m.targetFile.id, m.newName, accessToken);
+      statusCell.textContent = "✓ Renamed";
+      statusCell.className = "row-status ok";
+    } catch (err) {
+      statusCell.textContent = "✗ " + err.message;
+      statusCell.className = "row-status err";
+    }
+  }
+  scanStatus.textContent = "Done.";
+});
+
+refreshSettingsUI();
+window.addEventListener("load", initTokenClient);
+</script>
+</body>
+</html>
