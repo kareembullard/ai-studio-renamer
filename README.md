@@ -12,7 +12,11 @@ A single-page app (`index.html`) that replaces the old service-account setup wit
 2. You pick a folder via Google's own folder picker — no hardcoded folder ID, works on any folder you own.
 3. It scans the folder, shows a **dry-run preview** of proposed renames (audio file → matched file → new name), and only touches anything once you click "Apply Renames".
 
-This app makes real network calls to Google (unlike the fully offline demo apps in this GitHub account) — that's inherent to talking to Drive. Nothing is stored anywhere except your OAuth Client ID / API Key, saved in your own browser's `localStorage` so you don't have to re-enter them each visit.
+This app makes real network calls to Google (unlike the fully offline demo apps in this GitHub account) — that's inherent to talking to Drive. Nothing is stored anywhere except your OAuth Client ID / API Key and a few local conveniences, all saved in your own browser's `localStorage`:
+
+- **Remembered last folder** — a "Use last folder" button skips re-opening the picker on repeat visits
+- **Configurable match window** — the 10-minute pairing threshold is now a setting instead of a hardcoded constant
+- **Rename history with per-file undo** — every applied rename is logged locally; each entry gets its own "Undo" button that renames the file straight back to what it was called before
 
 **One-time setup** (personal tool — the app itself walks you through this under "Where do I get a Client ID and API Key?"):
 - A Google Cloud project with the Drive API and Picker API enabled
@@ -24,7 +28,7 @@ This app makes real network calls to Google (unlike the fully offline demo apps 
 A file gets renamed when, in modified-time order:
 1. A file is a "braindump" audio file (filename ends in `.m4a` and contains "braindump", case-insensitive)
 2. The very next file (by modified time) is **not** itself audio
-3. That next file was modified within **10 minutes** of the audio file
+3. That next file was modified within the match window of the audio file (**10 minutes** by default — adjustable in step 1's settings)
 
 The matched file is renamed to the audio file's name (minus the `.m4a` extension).
 

@@ -84,6 +84,8 @@
     <input type="text" id="client-id" placeholder="xxxxxxxxxx.apps.googleusercontent.com">
     <label for="api-key">API Key</label>
     <input type="password" id="api-key" placeholder="AIza…">
+    <label for="match-window">Match window (minutes)</label>
+    <input type="text" id="match-window" placeholder="10" inputmode="numeric">
     <div class="btn-row">
       <button class="btn secondary" id="save-settings-btn">Save</button>
       <span class="status-line" id="settings-status"></span>
@@ -96,6 +98,7 @@
       <button class="btn" id="signin-btn" disabled>Sign in with Google</button>
       <button class="btn secondary" id="signout-btn" style="display:none;">Sign out</button>
       <button class="btn secondary" id="pick-folder-btn" disabled>Choose Folder…</button>
+      <button class="btn secondary" id="last-folder-btn" style="display:none;" disabled>Use last folder</button>
       <span class="folder-chip" id="folder-chip" style="display:none;"></span>
     </div>
     <div class="status-line" id="auth-status">Enter and save a Client ID above to enable sign-in.</div>
@@ -117,6 +120,19 @@
     <div class="empty" id="no-matches" style="display:none;">No matches found — no audio file was immediately followed by a same-timeframe non-audio file.</div>
   </fieldset>
 
+  <fieldset id="history-section" style="display:none;">
+    <legend>Rename History</legend>
+    <table id="history-table">
+      <thead>
+        <tr><th>When</th><th>Renamed</th><th></th></tr>
+      </thead>
+      <tbody id="history-body"></tbody>
+    </table>
+    <div class="btn-row">
+      <button class="btn secondary" id="clear-history-btn">Clear History</button>
+    </div>
+  </fieldset>
+
   <footer>
     Source: <a href="https://github.com/kareembullard/ai-studio-renamer" target="_blank" rel="noopener">ai-studio-renamer</a> · a personal utility, setup required.
   </footer>
@@ -132,7 +148,7 @@
 // Google-project-specific identifiers at all).
 // ---------------------------------------------------------------------
 const SCOPE = "https://www.googleapis.com/auth/drive.file";
-const MAX_TIME_DIFFERENCE_MINUTES = 10;
+const DEFAULT_MAX_TIME_DIFFERENCE_MINUTES = 10;
 
 function loadSettings() {
   try {
@@ -141,6 +157,22 @@ function loadSettings() {
 }
 function saveSettings(s) {
   localStorage.setItem("ai-studio-renamer:settings", JSON.stringify(s));
+}
+function getMatchWindowMinutes() {
+  const v = parseFloat(loadSettings().matchWindowMinutes);
+  return Number.isFinite(v) && v > 0 ? v : DEFAULT_MAX_TIME_DIFFERENCE_MINUTES;
+}
+
+// --- Rename history (per-file undo) ---
+const HISTORY_KEY = "ai-studio-renamer:history";
+function loadHistory() {
+  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]"); } catch { return []; }
+}
+function saveHistory(h) { localStorage.setItem(HISTORY_KEY, JSON.stringify(h)); }
+function addHistoryEntry(entry) {
+  const h = loadHistory();
+  h.unshift(entry);
+  saveHistory(h.slice(0, 100));
 }
 
 // ---------------------------------------------------------------------
@@ -169,7 +201,7 @@ function findMatches(files) {
     const nextTime = new Date(next.modifiedTime);
     const diffMinutes = (nextTime - audioTime) / 60000;
 
-    if (!next.mimeType.startsWith("audio/") && diffMinutes >= 0 && diffMinutes <= MAX_TIME_DIFFERENCE_MINUTES) {
+    if (!next.mimeType.startsWith("audio/") && diffMinutes >= 0 && diffMinutes <= getMatchWindowMinutes()) {
       matches.push({
         audioFile: file,
         targetFile: next,
@@ -225,10 +257,12 @@ async function renameFile(fileId, newName, accessToken) {
 // ---------------------------------------------------------------------
 const clientIdInput = document.getElementById("client-id");
 const apiKeyInput = document.getElementById("api-key");
+const matchWindowInput = document.getElementById("match-window");
 const settingsStatus = document.getElementById("settings-status");
 const signinBtn = document.getElementById("signin-btn");
 const signoutBtn = document.getElementById("signout-btn");
 const pickFolderBtn = document.getElementById("pick-folder-btn");
+const lastFolderBtn = document.getElementById("last-folder-btn");
 const folderChip = document.getElementById("folder-chip");
 const authStatus = document.getElementById("auth-status");
 const scanSection = document.getElementById("scan-section");
@@ -238,6 +272,8 @@ const scanStatus = document.getElementById("scan-status");
 const matchesTable = document.getElementById("matches-table");
 const matchesBody = document.getElementById("matches-body");
 const noMatches = document.getElementById("no-matches");
+const historySection = document.getElementById("history-section");
+const historyBody = document.getElementById("history-body");
 
 let tokenClient = null;
 let accessToken = null;
@@ -249,14 +285,25 @@ function refreshSettingsUI() {
   const s = loadSettings();
   clientIdInput.value = s.clientId || "";
   apiKeyInput.value = s.apiKey || "";
+  matchWindowInput.value = s.matchWindowMinutes || DEFAULT_MAX_TIME_DIFFERENCE_MINUTES;
   signinBtn.disabled = !s.clientId;
   authStatus.textContent = s.clientId
     ? "Ready to sign in."
     : "Enter and save a Client ID above to enable sign-in.";
+  if (s.lastFolder) {
+    lastFolderBtn.textContent = `Use last folder (${s.lastFolder.name})`;
+    lastFolderBtn.style.display = "inline-block";
+  }
 }
 
 document.getElementById("save-settings-btn").addEventListener("click", () => {
-  saveSettings({ clientId: clientIdInput.value.trim(), apiKey: apiKeyInput.value.trim() });
+  const existing = loadSettings();
+  saveSettings({
+    ...existing,
+    clientId: clientIdInput.value.trim(),
+    apiKey: apiKeyInput.value.trim(),
+    matchWindowMinutes: parseFloat(matchWindowInput.value) || DEFAULT_MAX_TIME_DIFFERENCE_MINUTES,
+  });
   settingsStatus.textContent = "Saved.";
   refreshSettingsUI();
   initTokenClient();
@@ -278,6 +325,7 @@ function initTokenClient() {
       signinBtn.style.display = "none";
       signoutBtn.style.display = "inline-block";
       pickFolderBtn.disabled = false;
+      lastFolderBtn.disabled = false;
     },
   });
 }
@@ -294,6 +342,7 @@ signoutBtn.addEventListener("click", () => {
   signinBtn.style.display = "inline-block";
   signoutBtn.style.display = "none";
   pickFolderBtn.disabled = true;
+  lastFolderBtn.disabled = true;
   folderChip.style.display = "none";
   scanSection.style.display = "none";
   authStatus.textContent = "Signed out.";
@@ -328,8 +377,14 @@ pickFolderBtn.addEventListener("click", async () => {
 function onFolderPicked(data) {
   if (data.action !== google.picker.Action.PICKED) return;
   const doc = data.docs[0];
-  selectedFolder = { id: doc.id, name: doc.name };
-  folderChip.textContent = `📁 ${doc.name}`;
+  selectFolder({ id: doc.id, name: doc.name });
+}
+
+function selectFolder(folder) {
+  selectedFolder = folder;
+  saveSettings({ ...loadSettings(), lastFolder: folder });
+  refreshSettingsUI();
+  folderChip.textContent = `📁 ${folder.name}`;
   folderChip.style.display = "inline-flex";
   scanSection.style.display = "block";
   matchesTable.style.display = "none";
@@ -337,6 +392,12 @@ function onFolderPicked(data) {
   scanStatus.textContent = "";
   applyBtn.disabled = true;
 }
+
+lastFolderBtn.addEventListener("click", () => {
+  const s = loadSettings();
+  if (!s.lastFolder) return;
+  selectFolder(s.lastFolder);
+});
 
 scanBtn.addEventListener("click", async () => {
   if (!selectedFolder || !accessToken) return;
@@ -390,15 +451,77 @@ applyBtn.addEventListener("click", async () => {
       await renameFile(m.targetFile.id, m.newName, accessToken);
       statusCell.textContent = "✓ Renamed";
       statusCell.className = "row-status ok";
+      addHistoryEntry({
+        fileId: m.targetFile.id,
+        oldName: m.targetFile.name,
+        newName: m.newName,
+        timestamp: new Date().toISOString(),
+        undone: false,
+      });
     } catch (err) {
       statusCell.textContent = "✗ " + err.message;
       statusCell.className = "row-status err";
     }
   }
   scanStatus.textContent = "Done.";
+  renderHistory();
+});
+
+// --- History / undo ---
+function renderHistory() {
+  const history = loadHistory();
+  historySection.style.display = history.length ? "block" : "none";
+  historyBody.innerHTML = "";
+  history.forEach((h, idx) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td class="diff-badge"></td>
+      <td><div class="old-name"></div><div>→ <span class="new-name"></span></div></td>
+      <td class="row-status" data-hidx="${idx}"></td>
+    `;
+    tr.children[0].textContent = new Date(h.timestamp).toLocaleString();
+    tr.children[1].children[0].textContent = h.oldName;
+    tr.children[1].children[1].querySelector(".new-name").textContent = h.newName;
+    const statusCell = tr.children[2];
+    if (h.undone) {
+      statusCell.textContent = "Undone";
+      statusCell.className = "row-status ok";
+    } else {
+      const undoBtn = document.createElement("button");
+      undoBtn.className = "btn secondary";
+      undoBtn.style.padding = ".2rem .6rem";
+      undoBtn.style.fontSize = ".75rem";
+      undoBtn.textContent = "Undo";
+      undoBtn.addEventListener("click", () => undoRename(idx));
+      statusCell.appendChild(undoBtn);
+    }
+    historyBody.appendChild(tr);
+  });
+}
+
+async function undoRename(idx) {
+  const history = loadHistory();
+  const h = history[idx];
+  if (!h || h.undone || !accessToken) return;
+  try {
+    await renameFile(h.fileId, h.oldName, accessToken);
+    h.undone = true;
+    saveHistory(history);
+    renderHistory();
+  } catch (err) {
+    alert("Undo failed: " + err.message);
+  }
+}
+
+document.getElementById("clear-history-btn").addEventListener("click", () => {
+  if (confirm("Clear rename history? This can't be undone (past renames already applied are unaffected).")) {
+    saveHistory([]);
+    renderHistory();
+  }
 });
 
 refreshSettingsUI();
+renderHistory();
 window.addEventListener("load", initTokenClient);
 </script>
 </body>
